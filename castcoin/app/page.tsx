@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { Button } from "./components/DemoComponents";
-import { getUserProfile, getUserCasts, getCastReactions, getUserFollowers } from "../lib/neynar";
+import { getUserProfile, getUserCasts, getCastReactions, getUserFollowers } from "../lib/neynar-client";
+import type { User, Cast, Reaction } from "../lib/neynar";
 
 
 interface Profile {
@@ -43,47 +44,123 @@ export default function CastCoinApp() {
   const [showChallenge, setShowChallenge] = useState(false);
   // Simulate user connection
   const [connected, setConnected] = useState(false);
+  // Loading and error states
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   
 
   // Simulate backend/API integration
   // Connect user and fetch Farcaster data
   const connectUser = async () => {
-    if (!fid) return alert("Please enter your Farcaster FID");
-    setConnected(true);
-    setActiveTab("wallet");
-    // Fetch profile
-    const userProfileRes = await getUserProfile(Number(fid));
-    const userProfile = userProfileRes.users?.[0] || null;
-    setProfile(userProfile ? {
-      fid: userProfile.fid,
-      username: userProfile.username,
-      displayName: userProfile.display_name,
-      pfpUrl: userProfile.pfp_url,
-    } : null);
-    // Fetch casts
-    const castsRes = await getUserCasts(Number(fid));
-    const casts = castsRes.casts || [];
-    // Calculate coins for casts and replies
-    let coins = 0;
-    for (const cast of casts) {
-      coins += 5; // Cast
-      if (cast.parent_hash) coins += 3; // Reply
-  // Fetch reactions for each cast
-  const reactionsRes = await getCastReactions(cast.hash);
-  const likes = reactionsRes.reactions?.filter((r) => r.reaction_type === "like").length;
-  coins += likes * 2;
+    // Clear previous errors and warnings
+    setError(null);
+    setWarning(null);
+    
+    // Input validation
+    const trimmedFid = fid.trim();
+    if (!trimmedFid) {
+      setError("Please enter your Farcaster FID");
+      return;
     }
-    // Daily login bonus
-   coins += 10;
+    
+    const fidNumber = Number(trimmedFid);
+    if (isNaN(fidNumber) || !Number.isInteger(fidNumber) || fidNumber <= 0) {
+      setError("Please enter a valid positive Farcaster FID (numbers only)");
+      return;
+    }
+    
+    setIsLoading(true);
+    setLoadingStep("Connecting to Farcaster...");
+    
+    try {
+    
+    let userProfile: User | null = null;
+    let coins = 0;
+    let followers: Follower[] = [];
+    
+    // Fetch profile with individual error handling
+    setLoadingStep("Fetching your profile...");
+    try {
+      const userProfileRes = await getUserProfile(fidNumber);
+      userProfile = userProfileRes.users?.[0] || null;
+      if (userProfile) {
+        setProfile({
+          fid: userProfile.fid,
+          username: userProfile.username,
+          displayName: userProfile.display_name,
+          pfpUrl: userProfile.pfp_url,
+        });
+        // Only switch to wallet and set connected after successful profile fetch
+        setConnected(true);
+        setActiveTab("wallet");
+      } else {
+        setError("User profile not found. Please check your FID and try again.");
+        return;
+      }
+    } catch (error) {
+      console.error("Error fetching user profile:", error);
+      setError("Failed to fetch user profile. Please check your FID and try again.");
+      return;
+    }
+    
+    // Fetch casts with individual error handling
+    setLoadingStep("Fetching your casts and reactions...");
+    try {
+      const castsRes = await getUserCasts(fidNumber);
+      const casts: Cast[] = castsRes.casts || [];
+      
+      // Calculate coins for casts and replies
+      for (const cast of casts) {
+        coins += 5; // Cast
+        if (cast.parent_hash) coins += 3; // Reply
+      }
+      
+      // Fetch reactions for all casts in parallel
+      const reactionPromises = casts.map(cast => getCastReactions(cast.hash));
+      const reactionResults = await Promise.allSettled(reactionPromises);
+      
+      // Sum likes safely with comprehensive null/undefined checks
+      for (const result of reactionResults) {
+        if (result.status === 'fulfilled') {
+          const reactionsRes = result.value;
+          if (reactionsRes && reactionsRes.reactions && Array.isArray(reactionsRes.reactions)) {
+            const likes = reactionsRes.reactions.filter((r: Reaction) => r && r.type === 'like').length || 0;
+            coins += likes * 2;
+          }
+        } else {
+          console.error("Error fetching reactions:", result.reason);
+          // Continue with other reactions even if some fail
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching user casts:", error);
+      setWarning("Could not fetch your casts. Your profile is connected but coin calculation may be incomplete.");
+      // Continue without casts data
+    }
+    
+    // Add login bonus
+    coins += 10;
     setCoinBalance(coins);
-    // Fetch followers for friends leaderboard
-    const followersRes = await getUserFollowers(Number(fid));
-    const followersRaw = followersRes.users || [];
-    const followers: Follower[] = followersRaw.map((f: any) => ({
-      fid: f.fid,
-      username: f.username || f.display_name || "unknown",
-    }));
-    setFriendsLeaderboard([
+    
+    // Fetch followers with individual error handling
+    setLoadingStep("Fetching your followers...");
+    try {
+      const followersRes = await getUserFollowers(fidNumber);
+      const followersRaw: User[] = followersRes.users || [];
+      followers = followersRaw.map((f: User) => ({
+        fid: f.fid,
+        username: f.username || `@${f.fid}`,
+      }));
+    } catch (error) {
+      console.error("Error fetching followers:", error);
+      setWarning("Could not fetch your followers. Your profile is connected but friends leaderboard may be incomplete.");
+      // Continue without followers data
+    }
+    
+    // Update friends leaderboard with functional updater
+    setFriendsLeaderboard(() => [
       ...followers.slice(0, 2).map((f: Follower) => ({
         user: f.username,
         coins: Math.floor(Math.random() * 1000),
@@ -91,10 +168,19 @@ export default function CastCoinApp() {
       { user: userProfile?.username || "@you", coins },
     ]);
 
-    // Badges
-    if (coins >= 1000 && !badges.includes("Gold")) setBadges([...badges, "Gold"]);
-    else if (coins >= 500 && !badges.includes("Silver")) setBadges([...badges, "Silver"]);
-    else if (coins >= 100 && !badges.includes("Bronze")) setBadges([...badges, "Bronze"]);
+    // Badges with functional updaters to prevent race conditions
+    if (coins >= 1000) {
+      setBadges(prev => prev.includes("Gold") ? prev : [...prev, "Gold"]);
+    } else if (coins >= 500) {
+      setBadges(prev => prev.includes("Silver") ? prev : [...prev, "Silver"]);
+    } else if (coins >= 100) {
+      setBadges(prev => prev.includes("Bronze") ? prev : [...prev, "Bronze"]);
+    }
+    
+  } finally {
+    setIsLoading(false);
+    setLoadingStep("");
+  }
   };
 
   // Simulate earning coins
@@ -105,18 +191,30 @@ export default function CastCoinApp() {
     if (type === "like") add = 2;
     if (type === "login") add = 10;
     if (type === "mission") add = 20;
-    const newBalance = coinBalance + add;
-    setCoinBalance(newBalance);
-    setTodayEarnings(todayEarnings + add);
+    
+    setCoinBalance(prev => {
+      const newBalance = prev + add;
+      
+      // Update badges with functional updaters to prevent race conditions
+      if (newBalance >= 1000) {
+        setBadges(prevBadges => prevBadges.includes("Gold") ? prevBadges : [...prevBadges, "Gold"]);
+      } else if (newBalance >= 500) {
+        setBadges(prevBadges => prevBadges.includes("Silver") ? prevBadges : [...prevBadges, "Silver"]);
+      } else if (newBalance >= 100) {
+        setBadges(prevBadges => prevBadges.includes("Bronze") ? prevBadges : [...prevBadges, "Bronze"]);
+      }
+      
+      return newBalance;
+    });
+    
+    setTodayEarnings(prev => prev + add);
     setShowAnimation(true);
     setTimeout(() => setShowAnimation(false), 1200);
-    if (newBalance >= 1000 && !badges.includes("Gold")) setBadges([...badges, "Gold"]);
-    else if (newBalance >= 500 && !badges.includes("Silver")) setBadges([...badges, "Silver"]);
-    else if (newBalance >= 100 && !badges.includes("Bronze")) setBadges([...badges, "Bronze"]);
   };
 
   // Simulate leaderboard
   useEffect(() => {
+    if (connected) return; // don't override after real data loads
     setLeaderboard([
       { user: "@alice", coins: 1200 },
       { user: "@bob", coins: 900 },
@@ -134,12 +232,9 @@ export default function CastCoinApp() {
       { user: "@carol", coins: 800 },
       { user: "@you", coins: coinBalance },
     ]);
-  }, [coinBalance]);
+  }, [coinBalance, connected]);
 
-  // Simulate daily login bonus
-  useEffect(() => {
-    earnCoins("login");
-  }, []);
+
 
   // Entry Frame
   if (activeTab === "entry") {
@@ -155,8 +250,31 @@ export default function CastCoinApp() {
               value={fid}
               onChange={e => setFid(e.target.value)}
               className="mb-4 px-3 py-2 rounded border w-full"
+              disabled={isLoading}
             />
-            <Button variant="primary" size="lg" onClick={connectUser}>Connect Farcaster</Button>
+            {error && (
+              <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+                {error}
+              </div>
+            )}
+            {warning && (
+              <div className="mb-4 p-3 bg-yellow-100 border border-yellow-400 text-yellow-700 rounded">
+                ⚠️ {warning}
+              </div>
+            )}
+            <Button 
+              variant="primary" 
+              size="lg" 
+              onClick={connectUser}
+              disabled={isLoading}
+            >
+              {isLoading ? "Connecting..." : "Connect Farcaster"}
+            </Button>
+            {isLoading && (
+              <div className="mt-4 text-sm text-gray-600">
+                {loadingStep}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -180,8 +298,34 @@ export default function CastCoinApp() {
         <main className="flex-1">
           {activeTab === "wallet" && (
             <section className="space-y-4">
+              {isLoading && (
+                <div className="mb-3 p-2 bg-blue-50 text-sm text-blue-700 rounded">{loadingStep}</div>
+              )}
+              {error && (
+                <div className="p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+                  {error}
+                </div>
+              )}
+              {warning && (
+                <div className="p-3 bg-yellow-100 border border-yellow-400 text-yellow-700 rounded">
+                  ⚠️ {warning}
+                </div>
+              )}
               <div className="bg-[var(--app-card-bg)] rounded-xl p-4 shadow relative overflow-hidden">
                 <h2 className="text-lg font-semibold mb-2">Your CastCoin Wallet</h2>
+                {profile && (
+                  <div className="mb-4 p-3 bg-gray-50 rounded-lg">
+                    <div className="flex items-center gap-3">
+                      {profile.pfpUrl && (
+                        <img src={profile.pfpUrl} alt="Profile" className="w-10 h-10 rounded-full" />
+                      )}
+                      <div>
+                        <div className="font-semibold">{profile.displayName || profile.username}</div>
+                        <div className="text-sm text-gray-600">@{profile.username}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <span className="text-4xl">🪙</span>
                   <div className="text-3xl font-bold text-[var(--app-accent)]">{coinBalance} CastCoins</div>
@@ -190,13 +334,13 @@ export default function CastCoinApp() {
                 <div className="mt-2">Daily streak: <span className="font-semibold">{dailyStreak}</span></div>
                 <div className="mt-2">Badges: {badges.length === 0 ? "None yet" : badges.map(b => <span key={b} className="px-2 py-1 bg-yellow-200 rounded mr-2">{b} {b === "Gold" ? "👑" : b === "Silver" ? "🥈" : "🥉"}</span>)}</div>
                 <div className="mt-4 flex gap-2">
-                  <Button onClick={() => earnCoins("cast")}>Cast (+5)</Button>
-                  <Button onClick={() => earnCoins("reply")}>Reply (+3)</Button>
-                  <Button onClick={() => earnCoins("like")}>Like (+2)</Button>
+                  <Button onClick={() => earnCoins("cast")} disabled={isLoading}>Cast (+5)</Button>
+                  <Button onClick={() => earnCoins("reply")} disabled={isLoading}>Reply (+3)</Button>
+                  <Button onClick={() => earnCoins("like")} disabled={isLoading}>Like (+2)</Button>
                 </div>
                 <div className="mt-4">
-                  <Button variant="outline" onClick={() => setActiveTab("leaderboard")}>View Leaderboard</Button>
-                  <Button variant="ghost" onClick={() => alert(`Shared your score: ${coinBalance} CastCoins!`)}>Share as Cast</Button>
+                  <Button variant="outline" onClick={() => setActiveTab("leaderboard")} disabled={isLoading}>View Leaderboard</Button>
+                  <Button variant="ghost" onClick={() => alert(`Shared your score: ${coinBalance} CastCoins!`)} disabled={isLoading}>Share as Cast</Button>
                 </div>
                 {showAnimation && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none animate-bounce">
