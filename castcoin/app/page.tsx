@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Button } from "./components/DemoComponents";
 import { getUserProfile, getUserCasts, getCastReactions, getUserFollowers } from "../lib/neynar-client";
 import type { User, Cast, Reaction } from "../lib/neynar";
@@ -130,7 +130,7 @@ export default function CastCoinApp() {
             coins += likes * 2;
           }
         } else {
-          console.error("Error fetching reactions:", result.reason);
+          console.error("Error fetching reactions:", result.reason as Error);
           // Continue with other reactions even if some fail
         }
       }
@@ -184,7 +184,7 @@ export default function CastCoinApp() {
   };
 
   // Simulate earning coins
-  const earnCoins = (type: "cast" | "reply" | "like" | "login" | "mission") => {
+  const earnCoins = useCallback((type: "cast" | "reply" | "like" | "login" | "mission") => {
     let add = 0;
     if (type === "cast") add = 5;
     if (type === "reply") add = 3;
@@ -210,7 +210,7 @@ export default function CastCoinApp() {
     setTodayEarnings(prev => prev + add);
     setShowAnimation(true);
     setTimeout(() => setShowAnimation(false), 1200);
-  };
+  }, []);
 
   // Simulate leaderboard
   useEffect(() => {
@@ -232,7 +232,7 @@ export default function CastCoinApp() {
       { user: "@carol", coins: 800 },
       { user: "@you", coins: coinBalance },
     ]);
-  }, [coinBalance, connected]);
+  }, [coinBalance, connected, earnCoins]);
 
 
 
