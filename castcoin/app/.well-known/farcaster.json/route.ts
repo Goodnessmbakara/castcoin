@@ -1,3 +1,6 @@
+import { validateEnvironment } from "@/lib/env-validation";
+import { validateFrameManifest } from "@/lib/frame-validator";
+
 function withValidProperties(
   properties: Record<string, undefined | string | string[]>,
 ) {
@@ -12,9 +15,28 @@ function withValidProperties(
 }
 
 export async function GET() {
-  const URL = process.env.NEXT_PUBLIC_URL;
+  // Validate environment variables
+  const validation = validateEnvironment();
+  if (!validation.isValid) {
+    return Response.json(
+      { 
+        error: "Frame configuration error", 
+        details: validation.errors,
+        warnings: validation.warnings 
+      },
+      { status: 500 }
+    );
+  }
 
-  return Response.json({
+  const URL = process.env.NEXT_PUBLIC_URL;
+  if (!URL) {
+    return Response.json(
+      { error: "NEXT_PUBLIC_URL is required" },
+      { status: 500 }
+    );
+  }
+
+  const manifest = {
     accountAssociation: {
       header: process.env.FARCASTER_HEADER,
       payload: process.env.FARCASTER_PAYLOAD,
@@ -39,5 +61,14 @@ export async function GET() {
       ogDescription: process.env.NEXT_PUBLIC_APP_OG_DESCRIPTION,
       ogImageUrl: process.env.NEXT_PUBLIC_APP_OG_IMAGE,
     }),
-  });
+  };
+
+  // Validate Frame manifest
+  const frameValidation = validateFrameManifest(manifest);
+  if (!frameValidation.isValid) {
+    console.error('Frame validation failed:', frameValidation.errors);
+    // Return manifest anyway but log errors for debugging
+  }
+
+  return Response.json(manifest);
 }
