@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:frame": "tsx scripts/test-frame-setup.ts",
+    "validate:env": "tsx -e \"import { validateEnvironment } from './lib/env-validation'; console.log(JSON.stringify(validateEnvironment(), null, 2));\"",
+    "check:next15": "tsx -e \"import { isAsyncParams } from './lib/next15-compat'; console.log('Next.js 15 compatibility utilities available');\""
   },
   "dependencies": {
     "@coinbase/onchainkit": "latest",
@@ -33,6 +36,7 @@
     "postcss": "^8",
     "prettier": "^3.5.3",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "tsx": "^4.19.2"
   }
 }

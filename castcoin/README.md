@@ -29,6 +29,9 @@ The environment variables enable the following features:
 - Frame metadata - Sets up the Frame Embed that will be shown when you cast your frame
 - Account association - Allows users to add your frame to their account, enables notifications
 - Redis API keys - Enable Webhooks and background notifications for your application by storing users notification details
+- Neynar API key - Required for fetching user profiles, casts, reactions, and followers from the Farcaster network
+
+**Note:** The application includes runtime validation for required environment variables. If any required variables are missing, the application will fail to start with clear error messages. See `.env.local.example` for a complete template of all required variables.
 
 ```bash
 # Shared/OnchainKit variables
@@ -56,6 +59,11 @@ NEXT_PUBLIC_APP_OG_IMAGE=
 # Redis config
 REDIS_URL=
 REDIS_TOKEN=
+
+# Neynar API Configuration
+# Get your API key from: https://neynar.com/
+# This is required for fetching user profiles, casts, reactions, and followers
+NEYNAR_API_KEY=
 ```
 
 3. Start the development server:
@@ -104,9 +112,75 @@ To get started building your own frame, follow these steps:
    - Cast your frame to see it in action
    - Share your frame with others to start building your community
 
+## Frame Setup Validation and Testing
+
+This project includes comprehensive validation and testing utilities to ensure your Frame is properly configured and working correctly.
+
+### Testing Your Frame Setup
+
+Run the complete Frame validation test suite:
+
+```bash
+npm run test:frame
+```
+
+This will test:
+- ✅ Environment variable configuration
+- ✅ Frame manifest endpoint (`.well-known/farcaster.json`)
+- ✅ Webhook endpoint functionality
+- ✅ Frame metadata in HTML
+
+### Individual Validation Commands
+
+Check environment variables:
+```bash
+npm run validate:env
+```
+
+Verify Next.js 15 compatibility:
+```bash
+npm run check:next15
+```
+
+### Manual Frame Testing
+
+1. **Test Frame Manifest**: Visit `/.well-known/farcaster.json` in your browser
+2. **Test Webhook**: Send a POST request to `/api/webhook` with sample payload
+3. **Test Frame Metadata**: Check that Frame metadata is present in your HTML
+
+### Troubleshooting Common Issues
+
+**Environment Variables Missing**
+- Run `npm run validate:env` to see which variables are missing
+- Copy `.env.local.example` to `.env.local` and fill in your values
+- Ensure all required variables are set before starting the app
+
+**Frame Manifest Errors**
+- Check that `NEXT_PUBLIC_URL` is set correctly
+- Verify all Frame metadata URLs are accessible
+- Ensure color codes are in `#RRGGBB` format
+
+**Webhook Issues**
+- Verify Redis configuration is correct
+- Check that webhook URL is accessible from Farcaster
+- Ensure FID ownership verification is working
+
+**Next.js 15 Compatibility**
+- Use the utilities in `lib/next15-compat.ts` for route parameters
+- Handle async params properly in your route handlers
+- Test with the compatibility checker
+
+### Validation Utilities
+
+- **`lib/env-validation.ts`**: Validates all environment variables
+- **`lib/frame-validator.ts`**: Validates Frame metadata compliance
+- **`lib/next15-compat.ts`**: Next.js 15 compatibility helpers
+- **`scripts/test-frame-setup.ts`**: Complete test suite
+
 ## Learn More
 
 - [MiniKit Documentation](https://docs.base.org/builderkits/minikit/overview)
 - [OnchainKit Documentation](https://docs.base.org/builderkits/onchainkit/getting-started)
 - [Next.js Documentation](https://nextjs.org/docs)
 - [Tailwind CSS Documentation](https://tailwindcss.com/docs)
+- [Farcaster Frame Documentation](https://docs.farcaster.xyz/developers/frames)
